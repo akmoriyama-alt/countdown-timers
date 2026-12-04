@@ -124,7 +124,7 @@ const CONFIG = {
     { tag: "柔道整復師",       short: "柔整", date: "2027-03-07", target: "09:30", color: "blue" },
     { tag: "はり師・きゅう師", short: "鍼灸", date: "2027-02-28", target: "09:00", color: "rose" },
   ],
-  weeks: 18,   // 立体に並べる週の数（最後の試験の週から数える）
+  weeks: 14,   // 立体に並べる週の数（最後の試験の週から数える）。減らすとブロックが大きくなる
   dayMessage:  ["試験開始", "全力を出しきろう"],
   afterMessage:["おつかれさまでした", "合格発表は 3月26日（金）14:00"],
   // 下の一文：開始前の試験のうち、近いほうの「あと◯日」で切り替える（上から順に判定）
@@ -160,7 +160,7 @@ function jstParts(ms) {
 const dayStartOf = ms => Math.floor((ms + 9 * 3600e3) / DAY) * DAY - 9 * 3600e3;
 
 /* ---------- 右の立体：週を右奥へ、曜日を右手前へ並べる（等角投影） ---------- */
-const TW = 72, TH = 36, OX = 962, OY = 822;
+const TW = 84, TH = 42, OX = 968, OY = 812;
 const proj = (u, v, z = 0) => [OX + (u + v) * TW / 2, OY + (v - u) * TH / 2 - z];
 const mix = (a, b, t) => a.map((x, i) => Math.round(x + (b[i] - x) * t));
 const rgb = c => `rgb(${c[0]},${c[1]},${c[2]})`;
@@ -213,9 +213,9 @@ function drawField(todayMs) {
     let svg;
     if (passed && !(lastDay !== null && ms === lastDay && lastDay !== todayMs)) svg = tile(u, v);
     else {
-      const h = 8 + 148 * Math.pow(t, 1.7);
+      const h = 8 + 172 * Math.pow(t, 1.7);
       if (ms === lastDay && lastDay !== todayMs) svg = tile(u, v) + block(u, v, h, tone(mix(PALE, DEEP, t)), "sink");   // 過ぎた日が沈む
-      else if (exam) svg = block(u, v, h + 60, COLORS[exam.color]);
+      else if (exam) svg = block(u, v, h + 70, COLORS[exam.color]);
       else if (ms === todayMs) {
         svg = block(u, v, h + 12, [11, 46, 87]);
       } else svg = block(u, v, h, tone(mix(PALE, DEEP, Math.pow(t, 1.2))));
@@ -224,7 +224,7 @@ function drawField(todayMs) {
   }
   items.sort((a, b) => a.key - b.key);
   let html = `<defs><radialGradient id="gs"><stop offset="0" stop-color="#0B2E57" stop-opacity=".10"/><stop offset="1" stop-color="#0B2E57" stop-opacity="0"/></radialGradient></defs>
-    <ellipse cx="1420" cy="740" rx="540" ry="260" fill="url(#gs)"/>`;
+    <ellipse cx="1410" cy="730" rx="560" ry="280" fill="url(#gs)"/>`;
   html += items.map(o => o.svg).join("");
 
   // 月の目印（手前の縁に沿って）
@@ -242,7 +242,7 @@ function drawField(todayMs) {
   for (let i = 0; i <= total; i++) {
     const p = jstParts(start + i * DAY);
     if (p.m !== 1 || p.d !== 1 || start + i * DAY < todayMs) continue;
-    const u = Math.floor(i / 7), v = 6 - (i % 7), h = 8 + 148 * Math.pow(i / total, 1.7);
+    const u = Math.floor(i / 7), v = 6 - (i % 7), h = 8 + 172 * Math.pow(i / total, 1.7);
     const [x, y] = proj(u + .5, v + .5, h);
     const fx = x - (start + i * DAY === todayMs ? 38 : 0);   // 元日は人と重ならないよう少し左へ
     html += `<g transform="translate(${fx.toFixed(1)},${y.toFixed(1)})">
@@ -256,7 +256,7 @@ function drawField(todayMs) {
   const ti = Math.round((todayMs - start) / DAY);
   if (ti >= 0 && ti <= total) {
     const u = Math.floor(ti / 7), v = 6 - (ti % 7), onExam = exams.some(e => e.day === todayMs);
-    const h = 8 + 148 * Math.pow(ti / total, 1.7) + (onExam ? 60 : 12);
+    const h = 8 + 172 * Math.pow(ti / total, 1.7) + (onExam ? 70 : 12);
     const [x, y] = proj(u + .5, v + .5, h);
     if (!onExam) html += `<polygon class="pulse" points="${pts([proj(u + .07, v + .07, h), proj(u + .93, v + .07, h), proj(u + .93, v + .93, h), proj(u + .07, v + .93, h)])}" fill="#38B2F0"/>`;
     html += person(x, y);
@@ -266,7 +266,7 @@ function drawField(todayMs) {
   // 試験の目印
   exams.forEach(e => {
     const i = Math.round((e.day - start) / DAY), u = Math.floor(i / 7), v = 6 - (i % 7);
-    const h = 8 + 148 * Math.pow(i / total, 1.7) + 60;
+    const h = 8 + 172 * Math.pow(i / total, 1.7) + 70;
     const [x, y] = proj(u + .5, v + .5, e.day < todayMs ? 0 : h);
     const p = jstParts(e.day), col = e.color === "rose" ? "#C2425F" : "#0B5FAE";
     const leftSide = e.day !== last || e.day === todayMs;
