@@ -124,7 +124,7 @@ const CONFIG = {
     { tag: "柔道整復師",       short: "柔整", date: "2027-03-07", target: "09:30", color: "blue" },
     { tag: "はり師・きゅう師", short: "鍼灸", date: "2027-02-28", target: "09:00", color: "rose" },
   ],
-  weeks: 14,   // 立体に並べる週の数（最後の試験の週から数える）。減らすとブロックが大きくなる
+  weeks: 14,   // 立体に並べる週の数の上限。過ぎた週は毎週月曜に外れ、残りの週だけで大きく組み直す
   dayMessage:  ["試験開始", "全力を出しきろう"],
   afterMessage:["おつかれさまでした", "合格発表は 3月26日（金）14:00"],
   // 下の一文：開始前の試験のうち、近いほうの「あと◯日」で切り替える（上から順に判定）
@@ -160,7 +160,17 @@ function jstParts(ms) {
 const dayStartOf = ms => Math.floor((ms + 9 * 3600e3) / DAY) * DAY - 9 * 3600e3;
 
 /* ---------- 右の立体：週を右奥へ、曜日を右手前へ並べる（等角投影） ---------- */
-const TW = 84, TH = 42, OX = 968, OY = 812;
+let TW, TH, OX, OY, HK, P;   // マスの幅・奥行き、原点、高さの倍率、人の大きさ（残りの週数から決める）
+function layout(W, wide) {
+  const left = wide ? 968 : 850, right = 1846, bottom = 935, top = 194;   // 階段を置く範囲
+  TW = Math.min(170, 2 * (right - left) / (W + 7));
+  TH = TW / 2;
+  OX = left + (right - left - (W + 7) * TW / 2) / 2;
+  OY = bottom - 7.25 * TH / 2;
+  HK = Math.max(.6, Math.min(1.5, (OY - (W - 1) * TH / 2 - top) / 250));
+  P = Math.max(1.5, Math.min(2.4, 1.5 * TW / 84));
+}
+const rise = r => (8 + 172 * Math.pow(r, 1.7)) * HK;   // 試験へ近づくほど高くなる
 const proj = (u, v, z = 0) => [OX + (u + v) * TW / 2, OY + (v - u) * TH / 2 - z];
 const mix = (a, b, t) => a.map((x, i) => Math.round(x + (b[i] - x) * t));
 const rgb = c => `rgb(${c[0]},${c[1]},${c[2]})`;
@@ -185,7 +195,7 @@ function tile(u, v) {
 function person(x, y) {
   const body = "M0,-44 L-3,-24 M-3,-24 L9,-11 L7,0 M-3,-24 L-9,-11 L-16,-2 M0,-40 L11,-30 L18,-36 M0,-40 L-7,-30";
   const pack = `<rect x="-15" y="-45" width="12" height="20" rx="4"`;
-  return `<g transform="translate(${x.toFixed(1)},${y.toFixed(1)}) scale(1.5)" stroke-linecap="round" stroke-linejoin="round" fill="none">
+  return `<g transform="translate(${x.toFixed(1)},${y.toFixed(1)}) scale(${P.toFixed(2)})" stroke-linecap="round" stroke-linejoin="round" fill="none">
     <ellipse cx="0" cy="0" rx="20" ry="8" fill="#0B2E57" opacity=".22"/>
     <path d="${body}" stroke="#fff" stroke-width="15"/>${pack} fill="#fff" stroke="#fff" stroke-width="8"/><circle cx="3" cy="-56" r="9" fill="#fff" stroke="#fff" stroke-width="8"/>
     ${pack} fill="#38B2F0"/><path d="${body}" stroke="#0B2E57" stroke-width="8"/><circle cx="3" cy="-56" r="9.5" fill="#0B2E57"/></g>`;
@@ -197,7 +207,10 @@ function drawField(todayMs) {
   const last = Math.max(...exams.map(e => e.day));
   const lp = jstParts(last);
   const lastMon = last - ((lp.w + 6) % 7) * DAY;                 // 最後の試験の週の月曜
-  const start = lastMon - (CONFIG.weeks - 1) * 7 * DAY;
+  const thisMon = Math.min(lastMon, todayMs - ((jstParts(todayMs).w + 6) % 7) * DAY);
+  const start = Math.max(lastMon - (CONFIG.weeks - 1) * 7 * DAY, thisMon);   // 今週の月曜から
+  const weeks = Math.round((lastMon - start) / (7 * DAY)) + 1;
+  layout(weeks, last - todayMs >= 99 * DAY);   // 3桁のあいだは左の数字が広い
   const total = Math.round((last - start) / DAY);
   const PALE = [196, 224, 246], DEEP = [118, 190, 238];
   const COLORS = { blue: [19, 134, 214], rose: [226, 97, 122] };
@@ -213,9 +226,9 @@ function drawField(todayMs) {
     let svg;
     if (passed && !(lastDay !== null && ms === lastDay && lastDay !== todayMs)) svg = tile(u, v);
     else {
-      const h = 8 + 172 * Math.pow(t, 1.7);
+      const h = rise(t);
       if (ms === lastDay && lastDay !== todayMs) svg = tile(u, v) + block(u, v, h, tone(mix(PALE, DEEP, t)), "sink");   // 過ぎた日が沈む
-      else if (exam) svg = block(u, v, h + 70, COLORS[exam.color]);
+      else if (exam) svg = block(u, v, h + 70 * HK, COLORS[exam.color]);
       else if (ms === todayMs) {
         svg = block(u, v, h + 12, [11, 46, 87]);
       } else svg = block(u, v, h, tone(mix(PALE, DEEP, Math.pow(t, 1.2))));
@@ -224,7 +237,7 @@ function drawField(todayMs) {
   }
   items.sort((a, b) => a.key - b.key);
   let html = `<defs><radialGradient id="gs"><stop offset="0" stop-color="#0B2E57" stop-opacity=".10"/><stop offset="1" stop-color="#0B2E57" stop-opacity="0"/></radialGradient></defs>
-    <ellipse cx="1410" cy="730" rx="560" ry="280" fill="url(#gs)"/>`;
+    <ellipse cx="${(OX + (weeks + 7) * TW / 4).toFixed(0)}" cy="${(OY + (7 - weeks) * TH / 4).toFixed(0)}" rx="560" ry="280" fill="url(#gs)"/>`;
   html += items.map(o => o.svg).join("");
 
   // 月の目印（手前の縁に沿って）
@@ -242,41 +255,59 @@ function drawField(todayMs) {
   for (let i = 0; i <= total; i++) {
     const p = jstParts(start + i * DAY);
     if (p.m !== 1 || p.d !== 1 || start + i * DAY < todayMs) continue;
-    const u = Math.floor(i / 7), v = 6 - (i % 7), h = 8 + 172 * Math.pow(i / total, 1.7);
+    const u = Math.floor(i / 7), v = 6 - (i % 7), h = rise(i / total);
     const [x, y] = proj(u + .5, v + .5, h);
-    const fx = x - (start + i * DAY === todayMs ? 38 : 0);   // 元日は人と重ならないよう少し左へ
-    html += `<g transform="translate(${fx.toFixed(1)},${y.toFixed(1)})">
+    const fx = x - (start + i * DAY === todayMs ? 25 * P : 0);   // 元日は人と重ならないよう少し左へ
+    html += `<g transform="translate(${fx.toFixed(1)},${y.toFixed(1)}) scale(${(P / 1.5).toFixed(2)})">
       <ellipse cx="0" cy="0" rx="9" ry="4" fill="#0B2E57" opacity=".25"/>
       <line x1="0" y1="0" x2="0" y2="-74" stroke="#fff" stroke-width="7" stroke-linecap="round"/>
       <line x1="0" y1="0" x2="0" y2="-74" stroke="#0B2E57" stroke-width="3" stroke-linecap="round"/>
       <rect x="-75" y="-76" width="74" height="32" rx="4" fill="#0B2E57" stroke="#fff" stroke-width="3"/>
       <text x="-38" y="-53" font-size="20" font-weight="700" fill="#fff" text-anchor="middle" style="font-family:'Plus Jakarta Sans';letter-spacing:.06em">${p.y}</text></g>`;
   }
+  // 文字どうし・人・塔が重ならない位置を選ぶための枠
+  const hit = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+  const towers = exams.map(e => {
+    const i = Math.round((e.day - start) / DAY), u = Math.floor(i / 7), v = 6 - (((i % 7) + 7) % 7), up = e.day >= todayMs;
+    const [x, base] = proj(u + .5, v + .5), y = up ? base - rise(Math.max(0, i) / total) - 70 * HK : base;
+    return { ...e, shown: i >= 0, up, x, y, box: up ? [x - TW * .46, y - TH * .46, x + TW * .46, base] : [0, 0, 0, 0] };
+  }).filter(o => o.shown);
   // 今日の目印：今日のブロックに立つ人（試験当日は塔の上に立つ）
-  const ti = Math.round((todayMs - start) / DAY);
+  const ti = Math.round((todayMs - start) / DAY), used = [];
+  let todayLabel = null;
   if (ti >= 0 && ti <= total) {
     const u = Math.floor(ti / 7), v = 6 - (ti % 7), onExam = exams.some(e => e.day === todayMs);
-    const h = 8 + 172 * Math.pow(ti / total, 1.7) + (onExam ? 70 : 12);
+    const h = rise(ti / total) + (onExam ? 70 * HK : 12);
     const [x, y] = proj(u + .5, v + .5, h);
     if (!onExam) html += `<polygon class="pulse" points="${pts([proj(u + .07, v + .07, h), proj(u + .93, v + .07, h), proj(u + .93, v + .93, h), proj(u + .07, v + .93, h)])}" fill="#38B2F0"/>`;
     html += person(x, y);
-    const tp = jstParts(todayMs), newYear = tp.m === 1 && tp.d === 1;   // 元日と塔の近くでは文字を出さない（旗や塔と重なるため）
-    if (!onExam && !newYear && ti < total - 22) html += `<text class="en" x="${x}" y="${y - 116}" font-size="22" font-weight="700" fill="#0B2E57" text-anchor="middle" stroke="#fff" stroke-width="7" stroke-linejoin="round" paint-order="stroke" style="font-family:'Plus Jakarta Sans';letter-spacing:.14em">TODAY</text>`;
+    used.push([x - 25 * P, y - 71 * P, x + 27 * P, y + 6 * P]);
+    const tp = jstParts(todayMs);
+    if (!onExam && !(tp.m === 1 && tp.d === 1)) todayLabel = [x, y - 77 * P];   // 元日は旗が目印
   }
   // 試験の目印
-  exams.forEach(e => {
-    const i = Math.round((e.day - start) / DAY), u = Math.floor(i / 7), v = 6 - (i % 7);
-    const h = 8 + 172 * Math.pow(i / total, 1.7) + 70;
-    const [x, y] = proj(u + .5, v + .5, e.day < todayMs ? 0 : h);
-    const p = jstParts(e.day), col = e.color === "rose" ? "#C2425F" : "#0B5FAE";
-    const leftSide = e.day !== last || e.day === todayMs;
-    // 隣の塔の上に人が立つ日は、文字を人から離す
-    const near = !leftSide && exams.some(o => o.day === todayMs && o.day !== e.day);
-    const tx = leftSide ? x - (e.day === todayMs ? 46 : 26) : near ? x + 34 : x + 4, anchor = leftSide ? "end" : near ? "start" : "middle", ty = near ? y + 8 : y - (leftSide ? 34 : 56);
-    if (e.day !== todayMs && !near) html += `<line x1="${x}" y1="${y}" x2="${leftSide ? x - 18 : x}" y2="${y - (leftSide ? 26 : 44)}" stroke="${col}" stroke-width="2"/>`;
-    html += `<text x="${tx}" y="${ty}" font-size="28" font-weight="700" fill="${col}" text-anchor="${anchor}" stroke="#fff" stroke-width="7" stroke-linejoin="round" paint-order="stroke">${e.short} ${p.m}/${p.d}</text>`;
+  towers.forEach(o => {
+    const { x, y } = o, col = o.color === "rose" ? "#C2425F" : "#0B5FAE", p = jstParts(o.day);
+    const side = Math.max(TW / 2, 28 * P) + 12;
+    const spots = [
+      ...(o.day === last ? [["middle", x, y - 56, 0]] : [["end", x - 26, y - 34, -18]]),
+      ["end", x - side, y + 8], ["start", x + side, y + 8], ["middle", x, y - 78 * P], ["end", x - side - 60, y + 8], ["start", x + side + 60, y + 8],
+    ].map(([anchor, tx, ty, lean]) => {
+      const x0 = anchor === "end" ? tx - 130 : anchor === "start" ? tx : tx - 65;
+      return { anchor, tx, ty, lean, box: [x0 - 5, ty - 28, x0 + 135, ty + 9] };
+    });
+    const free = s => !used.some(b => hit(s.box, b)) && !towers.some(q => q !== o && hit(s.box, q.box)) && s.box[2] < 1900;
+    const s = spots.find(free) || spots[0];
+    used.push(s.box);
+    if (s.lean !== undefined) html += `<line x1="${x}" y1="${y}" x2="${x + s.lean}" y2="${y - (s.lean ? 26 : 44)}" stroke="${col}" stroke-width="2"/>`;
+    html += `<text x="${s.tx}" y="${s.ty}" font-size="28" font-weight="700" fill="${col}" text-anchor="${s.anchor}" stroke="#fff" stroke-width="7" stroke-linejoin="round" paint-order="stroke">${o.short} ${p.m}/${p.d}</text>`;
   });
-  html += `<text x="1820" y="962" font-size="20" font-weight="500" fill="#6B7A8C" text-anchor="end">1ブロック = 1日</text>`;
+  // 「TODAY」は塔や試験名と重なる日は出さない
+  if (todayLabel) {
+    const [x, y] = todayLabel, box = [x - 60, y - 24, x + 60, y + 8];
+    if (!used.slice(1).some(b => hit(box, b)) && !towers.some(o => hit(box, o.box))) html += `<text class="en" x="${x}" y="${y}" font-size="22" font-weight="700" fill="#0B2E57" text-anchor="middle" stroke="#fff" stroke-width="7" stroke-linejoin="round" paint-order="stroke" style="font-family:'Plus Jakarta Sans';letter-spacing:.14em">TODAY</text>`;
+  }
+  html += `<text x="1820" y="992" font-size="20" font-weight="500" fill="#6B7A8C" text-anchor="end">1ブロック = 1日</text>`;
   document.getElementById("field").innerHTML = html;
   lastDay = todayMs;
 }
